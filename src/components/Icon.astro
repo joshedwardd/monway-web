@@ -1,0 +1,5 @@
+---
+const { name } = Astro.props
+const marks: Record<string, string> = { Home: '⌂', Plan: '▦', Accounts: '▱', Settings: '⚙' }
+---
+<span class="nav-icon" aria-hidden="true">{marks[name]}</span>

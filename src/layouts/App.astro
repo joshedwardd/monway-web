@@ -1,0 +1,57 @@
+---
+import '../styles/app.css'
+import Icon from '../components/Icon.astro'
+const { page } = Astro.props
+const links = [
+  { name: 'Home', href: '/' },
+  { name: 'Plan', href: '/plan/' },
+  { name: 'Accounts', href: '/accounts/' },
+  { name: 'Settings', href: '/settings/' },
+]
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a0b10" />
+    <meta name="description" content="Know what’s safe to spend until your next payday." />
+    <title>{page} | Monway</title>
+  </head>
+  <body data-page={page}>
+    <a href="#main" class="skip">Skip to content</a>
+    <aside class="sidebar">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Monway</span></a>
+      <nav aria-label="Main navigation">
+        {links.map(({ name, href }, index) => <>
+          {index === 2 && <button class="dock-add" data-action="quick" aria-label="Quick Add">+</button>}
+          <a class:list={['nav-link', { current: page === name }]} href={href} aria-current={page === name ? 'page' : undefined}><Icon name={name} />{name}</a>
+        </>)}
+      </nav>
+      <div class="sidebar-bottom"><span class="local-dot"></span> Stored on this device</div>
+    </aside>
+    <main id="main">
+      <header class="topbar">
+        <div><p class="cycle-label" id="cycle-label"></p><h1>{page}</h1></div>
+        <button class="button primary quick" data-action="quick"><span aria-hidden="true">+</span> Quick Add</button>
+      </header>
+      <div id="notice" role="status" hidden></div>
+      <section id="preview" class="preview" hidden>
+        <div><strong>Example ledger</strong><p>See how Monway works with sample balances.</p></div>
+        <div class="preview-actions">
+          <a href="/settings/#backup">Restore backup</a>
+          <button class="button light" data-action="setup">Get started <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>
+      <div id="content" aria-busy="true"></div>
+      <noscript><p>Enable JavaScript to open your Monway ledger.</p></noscript>
+    </main>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" data-action="close" aria-label="Close">×</button></div>
+      <div id="dialog-body"></div>
+    </dialog>
+    <script>
+      import '../lib/app.ts'
+    </script>
+  </body>
+</html>
