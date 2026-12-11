@@ -14,6 +14,9 @@ const links = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/monway-192.png" />
+    <link rel="apple-touch-icon" href="/monway-192.png" />
     <meta name="theme-color" content="#0a0b10" />
     <meta name="description" content="Know what’s safe to spend until your next payday." />
     <title>{page} | Monway</title>
@@ -21,7 +24,7 @@ const links = [
   <body data-page={page}>
     <a href="#main" class="skip">Skip to content</a>
     <aside class="sidebar">
-      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Monway</span></a>
+      <a class="brand" href="/"><img class="brand-mark" src="/monway-192.png" alt="" width="35" height="35" /><span>Monway</span></a>
       <nav aria-label="Main navigation">
         {links.map(({ name, href }, index) => <>
           {index === 2 && <button class="dock-add" data-action="quick" aria-label="Quick Add">+</button>}

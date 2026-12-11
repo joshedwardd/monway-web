@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Run the checks and build the four static routes.
+Run the checks and build the static routes.
 
 ```sh
 npm run check
@@ -37,3 +37,18 @@ Update the verified Indonesian public holidays and coverage years in [holidays.t
 - Open two tabs on the same origin and save distinct expenses. Reload and check that both are present. Open Settings and export the ledger, then restore the file in a fresh profile. Check that a bad backup leaves the saved ledger intact.
 - Inspect the network during the flow. All requests should be for local app assets. Check that a storage failure appears as an error and leaves form values available for retry.
 
+
+## Split Bill and receipt scanning
+
+Open **Home → Split bill** to enter a receipt and allocate items. The manual flow works with Astro alone. To serve the built site and its scan endpoint locally, run:
+
+```sh
+npm run build
+npx wrangler dev --local --var SCAN_ENABLED:false
+```
+
+The production Worker serves Astro assets and handles `POST /api/receipts/scan`. The endpoint needs the Workers AI binding `AI` and rate-limit binding `SCAN_LIMIT`. Scanning sends the selected image after confirmation. Ledger entries, participant names and repayments stay in IndexedDB. Set `SCAN_ENABLED` to `false` to disable inference while keeping manual entry available.
+
+After signing into Wrangler, deploy a separate test Worker with `npx wrangler deploy --name monway-web-preview`. Test with a non-sensitive receipt, then deploy the same build to the configured production Worker with `npx wrangler deploy`. Use a stable production origin. To move a local ledger there, export and restore its JSON backup. A release rollback must preserve v2 ledger support.
+
+Open **Home → All activity** for transaction details or **Home → Inbox** to review pasted expenses. **Open insights** leads to cycle reviews, payday planning, affordability checks, goals and Ask Monway. Direct links such as `/quick-add/` and `/inbox/` can also be bookmarked on a phone.

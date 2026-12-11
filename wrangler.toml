@@ -1,0 +1,20 @@
+name = "monway-web"
+main = "worker/index.mjs"
+compatibility_date = "2026-09-04"
+preview_urls = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+SCAN_ENABLED = "true"
+
+[ai]
+binding = "AI"
+
+[[ratelimits]]
+name = "SCAN_LIMIT"
+namespace_id = "1947"
+simple = { limit = 10, period = 60 }

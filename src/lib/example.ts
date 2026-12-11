@@ -1,7 +1,7 @@
 import type { Ledger } from './money.ts'
 
 export const example: Ledger = {
-  version: 1,
+  version: 2, splits: [],
   payday: { day: 25, lastWorking: false, earlier: true },
   accounts: [
     { id: 'bca', name: 'BCA', kind: 'bank', balance: 5_120_000n, included: true },

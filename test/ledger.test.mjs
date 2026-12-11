@@ -26,8 +26,8 @@ test('monthly schedules retain overdue occurrences and exclude the boundary', ()
     { id: 'test', name: 'Bill', day: 31, first: '2026-10-31', amount: 100n, count: 3 },
     { id: 'boundary', name: 'Boundary', day: 24, first: '2026-12-24', amount: 5n, count: null },
   ]
-  assert.deepEqual(occurrences(ledger, '2026-12-24').map(item => item.due), ['2026-10-31', '2026-11-30'])
-  assert.deepEqual(occurrences(ledger, '2027-02-01').filter(item => item.bill.id === 'test').map(item => item.due),
+  assert.deepEqual(occurrences(ledger, '2026-12-24','2026-10-01').map(item => item.due), ['2026-10-31', '2026-11-30'])
+  assert.deepEqual(occurrences(ledger, '2027-02-01','2026-10-01').filter(item => item.bill.id === 'test').map(item => item.due),
     ['2026-10-31', '2026-11-30', '2026-12-31'])
 })
 
@@ -38,7 +38,7 @@ test('reference figures, runway endpoint and expense retry agree', () => {
   assert.equal(initial.daily, 144_000n)
   assert.equal(initial.reserve, 3_820_000n)
   assert.equal(initial.balance - initial.reserve - initial.safe, 1_350_000n)
-  const entry = { id: 'new', accountId: 'gopay', name: 'Coffee', amount: 38_000n, at }
+  const entry = { id: 'new', accountId: 'gopay', name: 'Coffee', category: 'Food', amount: 38_000n, at }
   record(ledger, entry)
   record(ledger, entry)
   const updated = figures(ledger, day)
@@ -46,7 +46,7 @@ test('reference figures, runway endpoint and expense retry agree', () => {
   assert.equal(updated.left, 106_000n)
   assert.equal(allowance(-1n, 16), -1_000n)
   ledger.accounts.find(account => account.id === 'gopay').included = false
-  assert.equal(figures(ledger, day).spentToday, 0n)
+  assert.equal(figures(ledger, day).spentToday, 38_000n)
 })
 
 test('a reserved payment settles once and leaves safe unchanged', () => {
@@ -88,7 +88,7 @@ test('expense preview parses Indonesian amounts and leaves ambiguous amounts for
 test('backup validates format, version, unique IDs, and relationships', () => {
   assert.deepEqual(restore(serialize(example)), example)
   assert.throws(() => restore('not JSON'))
-  assert.throws(() => restore(serialize({ ...example, version: 2 })))
+  assert.throws(() => restore(serialize({ ...example, version: 3 })))
   const ledger = structuredClone(example)
   ledger.entries[0].accountId = 'missing'
   assert.throws(() => restore(serialize(ledger)))

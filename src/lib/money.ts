@@ -1,10 +1,14 @@
+import type { Category } from './categories.ts'
+import type { Split } from './split.ts'
 import { holidays, holidayYears } from './holidays.ts'
 
 export type Payday = { day: number; earlier: boolean; lastWorking: boolean }
-export type Account = { id: string; name: string; kind: 'bank' | 'wallet' | 'cash'; balance: bigint; included: boolean }
-export type Commitment = { id: string; name: string; day: number; first: string; amount: bigint; count: number | null }
-export type Entry = { id: string; accountId: string; name: string; amount: bigint; at: string; bill?: string }
-export type Ledger = { version: 1; payday: Payday; accounts: Account[]; bills: Commitment[]; goals: { name: string; amount: bigint }[]; buffer: bigint; entries: Entry[] }
+export type Account = { id: string; name: string; kind: 'bank' | 'wallet' | 'cash'; balance: bigint; included: boolean; checked?: string; retired?: boolean }
+export type Commitment = { id: string; name: string; day: number; first: string; amount: bigint; count: number | null; accountId?: string; retired?: boolean; replaces?: string }
+export type Entry = { id: string; accountId: string; name: string; amount: bigint; at: string; bill?: string; category?: string; captured?: boolean; personal?: bigint; excluded?: boolean; kind?: 'topup' | 'repayment' | 'adjust-up' | 'adjust-down' }
+export type Ledger = { version: 2; splits: Split[]; drafts?: DraftExpense[]; budgets?: Record<string,bigint>; categoryOverrides?: Category[]; approved?: string[]; approvalBaselines?: Record<string,bigint>; lebaranDate?: string; envelopes?: { id: string; name: string; date: string; amount: bigint; saved: bigint }[]; serviceMonths?: number; alertsRead?: string[]; milestones?: Partial<Record<string,string>>; profile?: { name: string; language: string; salary: bigint }; payday: Payday; accounts: Account[]; bills: Commitment[]; goals: { id?: string; automatic?: boolean; name: string; amount: bigint; target?: bigint; saved?: bigint; date?: string; emergency?: boolean }[]; buffer: bigint; entries: Entry[] }
+
+export type DraftExpense = { id: string; name: string; accountId: string; amount: bigint; at: string; category: string; source: 'Pasted' | 'Manual' }
 
 const dayMs = 86_400_000
 const jakarta = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', dateStyle: 'short' })
@@ -51,15 +55,23 @@ export function cycle(today: string, rule: Payday) {
   }
 }
 
-export function occurrences(ledger: Ledger, until: string) {
-  const paid = new Set(ledger.entries.map(entry => entry.bill))
-  return ledger.bills.flatMap(bill => {
+export function occurrences(ledger: Ledger, until: string, today: string) {
+  const latest = new Map<string,string>()
+  for (const entry of ledger.entries) {
+    if (!entry.bill) continue
+    const [id, due] = entry.bill.split(':')
+    if (due > (latest.get(id) ?? '')) latest.set(id,due)
+  }
+  return ledger.bills.filter(bill => !bill.retired).flatMap(bill => {
+    const anchor = latest.get(bill.id)
+    const from = anchor ? addDays(anchor,1) : today
     const outstanding = []
-    for (let offset = 0; bill.count === null || offset < bill.count; offset++) {
+    const startOffset = Math.max(0, (Number(from.slice(0,4))-Number(bill.first.slice(0,4)))*12 +
+      Number(from.slice(5,7))-Number(bill.first.slice(5,7)))
+    for (let offset = startOffset; bill.count === null || offset < bill.count; offset++) {
       const due = offset === 0 ? bill.first : dueInMonth(bill.first, offset, bill.day)
       if (due >= until) break
-      const id = `${bill.id}:${due}`
-      if (!paid.has(id)) outstanding.push({ id, due, bill })
+      if (due >= from) outstanding.push({ id: `${bill.id}:${due}`, due, bill })
     }
     return outstanding
   }).sort((a, b) => a.due.localeCompare(b.due))
@@ -72,24 +84,31 @@ export function allowance(safe: bigint, days: number) {
 
 export function figures(ledger: Ledger, today: string) {
   const period = cycle(today, ledger.payday)
-  const bills = occurrences(ledger, period.next)
-  const accounts = ledger.accounts.filter(account => account.included)
+  const bills = occurrences(ledger, period.next, today)
+  const accounts = ledger.accounts.filter(account => account.included && !account.retired)
   const balance = accounts.reduce((total, account) => total + account.balance, 0n)
   const reserve = bills.reduce((total, { bill }) => total + bill.amount, 0n)
   const goals = ledger.goals.reduce((total, goal) => total + goal.amount, 0n)
   const safe = balance - reserve - goals - ledger.buffer
-  const ids = new Set(accounts.map(account => account.id))
   const spentToday = ledger.entries.reduce((total, entry) =>
-    !entry.bill && ids.has(entry.accountId) && todayInJakarta(new Date(entry.at)) === today ? total + entry.amount : total, 0n)
+    !entry.bill && !entry.kind && entry.category && entry.category !== 'Bills' && todayInJakarta(new Date(entry.at)) === today ? total + entry.amount : total, 0n)
   return { ...period, bills, balance, reserve, goals, safe, spentToday, daily: allowance(safe, period.days),
     left: allowance(safe + spentToday, period.days) - spentToday }
+}
+
+export function personalSpending(entry: Entry) {
+  return entry.excluded || entry.kind || entry.bill ? 0n : entry.personal ?? entry.amount
+}
+
+export function movement(entry: Entry) {
+  return entry.kind && entry.kind !== 'adjust-down' ? entry.amount : -entry.amount
 }
 
 export function record(ledger: Ledger, entry: Entry) {
   if (ledger.entries.some(previous => previous.id === entry.id || (entry.bill && previous.bill === entry.bill))) return
   const account = ledger.accounts.find(account => account.id === entry.accountId)
-  if (!account || entry.amount <= 0n) throw new Error('Choose an account and enter a positive amount.')
-  account.balance -= entry.amount
+  if (!account || account.retired || entry.amount <= 0n) throw new Error('Choose an account and enter a positive amount.')
+  account.balance += movement(entry)
   ledger.entries.push(entry)
 }
 
@@ -108,7 +127,11 @@ export function scheduledBill(bills: Commitment[], occurrenceId: string) {
 export function payBill(ledger: Ledger, occurrenceId: string, accountId: string, at: string) {
   if (ledger.entries.some(entry => entry.bill === occurrenceId)) return
   const bill = scheduledBill(ledger.bills, occurrenceId)
-  if (!bill) throw new Error('This bill is no longer available.')
+  if (!bill || bill.retired) throw new Error('This bill is no longer available.')
+  const due = occurrenceId.split(':')[1]
+  const next = occurrences(ledger, addDays(due,1), todayInJakarta(new Date(at))).find(row=>row.bill.id===bill.id)
+  if (!next) throw new Error('This occurrence is no longer outstanding.')
+  if (next.id !== occurrenceId) throw new Error(`Pay the ${dateLabel(next.due)} occurrence first.`)
   record(ledger, { id: crypto.randomUUID(), accountId, name: bill.name, amount: bill.amount, at, bill: occurrenceId })
 }
 

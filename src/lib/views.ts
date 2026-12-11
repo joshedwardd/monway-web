@@ -1,3 +1,4 @@
+import { movement } from './money.ts'
 import { addDays, dateLabel, difference, dueInMonth, figures, formatMoney, occurrences, todayInJakarta } from './money.ts'
 import type { Ledger, Payday } from './money.ts'
 
@@ -23,17 +24,17 @@ export function accountFields(account?: Ledger['accounts'][number]) {
     <label class="check"><input type="checkbox" name="included" ${account?.included === false ? '' : 'checked'}> Include in safe to spend</label>`
 }
 
-export function accountOptions(ledger: Ledger) {
-  return ledger.accounts.map(account => `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name)}</option>`).join('')
+export function accountOptions(ledger: Ledger, selected?: string) {
+  return ledger.accounts.filter(account => !account.retired).map(account => `<option ${selected === account.id ? 'selected' : ''} value="${escapeHtml(account.id)}">${escapeHtml(account.name)}</option>`).join('')
 }
 
-function billRow(item: ReturnType<typeof occurrences>[number], today: string, enabled: boolean) {
+function billRow(item: ReturnType<typeof occurrences>[number], today: string, enabled: boolean, firstDue?: string) {
   const overdue = item.due < today
   return `<li class="item-row">
     <span class="item-mark bill-mark">${escapeHtml(initials(item.bill.name))}</span>
     <div class="item-name"><strong>${escapeHtml(item.bill.name)}</strong><small class="${overdue ? 'amber' : ''}">${overdue ? 'Overdue · ' : ''}${dateLabel(item.due)}</small></div>
     <strong class="row-amount">${amount(item.bill.amount)}</strong>
-    ${enabled ? `<button class="button minor" data-action="pay" data-id="${escapeHtml(item.id)}" aria-label="Record payment for ${escapeHtml(item.bill.name)}">Pay</button>` : ''}
+    ${enabled && firstDue === item.due ? `<button class="button minor" data-action="pay" data-id="${escapeHtml(item.id)}" aria-label="Record payment for ${escapeHtml(item.bill.name)}">Pay</button>` : enabled && firstDue ? `<small>Pay ${dateLabel(firstDue)} first</small>` : ''}
   </li>`
 }
 
@@ -65,31 +66,32 @@ export function homeView(ledger: Ledger, today: string) {
         <div class="chart-labels"><span>Today · ${amount(view.balance)}</span><span>Payday · ${amount(view.balance - view.reserve - (view.safe > 0n ? view.safe : 0n))}</span></div>
       </section>
       <section class="panel recent">
-        <header class="section-heading"><div><h2>Recent activity</h2><p>Confirmed entries</p></div></header>
+        <header class="section-heading"><div><h2>Recent activity</h2><p><a href="/activity/">All activity</a> · <a href="/inbox/">Inbox</a></p></div><a class="button minor" href="/split/">Split bill</a></header>
         <ul class="items">${entries.map(entry => `<li class="item-row">
           <span class="item-mark">${escapeHtml(initials(entry.name))}</span>
           <div class="item-name"><strong>${escapeHtml(entry.name)}</strong><small>${escapeHtml(ledger.accounts.find(account => account.id === entry.accountId)?.name ?? '')} · ${dateLabel(todayInJakarta(new Date(entry.at)))}</small></div>
-          <strong class="row-amount">${amount(-entry.amount)}</strong>
+          ${!entry.bill && !entry.kind && entry.personal === undefined ? `<a href="/split/?expense=${encodeURIComponent(entry.id)}">Split</a>` : ''}<strong class="row-amount">${amount(movement(entry))}</strong>
         </li>`).join('')}</ul>
         ${entries.length ? '' : '<p class="empty">Your confirmed expenses and bill payments will appear here.</p>'}
       </section>
     </div>`
 }
 
-export function planView(ledger: Ledger, today: string, month: number, enabled: boolean) {
+export function planView(ledger: Ledger, today: string, month: number, enabled: boolean, selected?: string) {
   const view = figures(ledger, today)
   const first = dueInMonth(today, month, 1)
   const end = dueInMonth(today, month + 1, 1)
   const startCell = addDays(first, -((new Date(first).getUTCDay() + 6) % 7))
   const cells = Math.ceil(difference(startCell, end) / 7) * 7
   const endOfGrid = addDays(startCell, cells)
-  const outstanding = occurrences(ledger, endOfGrid)
+  const outstanding = occurrences(ledger, endOfGrid,today)
   const days = Array.from({ length: cells }, (_, index) => {
     const date = addDays(startCell, index)
     const bill = outstanding.some(item => item.due === date)
-    return `<div class="calendar-day ${date < first || date >= end ? 'outside' : ''} ${date === today ? 'today' : ''} ${date === view.next ? 'payday' : ''}" ${date === today ? 'aria-current="date"' : ''} aria-label="${dateLabel(date)}${bill ? ', bill due' : ''}${date === view.next ? ', payday' : ''}">${Number(date.slice(-2))}${date === view.next ? '<i class="payday-marker" aria-hidden="true">P</i>' : bill ? '<i aria-hidden="true"></i>' : ''}</div>`
+    return `<button type="button" data-action="select-date" data-id="${date}" aria-pressed="${selected === date}" class="calendar-day ${date < first || date >= end ? 'outside' : ''} ${date === today ? 'today' : ''} ${date === view.next ? 'payday' : ''}" ${date === today ? 'aria-current="date"' : ''} aria-label="${dateLabel(date)}${bill ? ', bill due' : ''}${date === view.next ? ', payday' : ''}">${Number(date.slice(-2))}${date === view.next ? '<i class="payday-marker" aria-hidden="true">P</i>' : bill ? '<i aria-hidden="true"></i>' : ''}</button>`
   }).join('')
-  const upcoming = occurrences(ledger, view.next > end ? view.next : end)
+  const candidates = occurrences(ledger, selected && selected >= endOfGrid ? addDays(selected,1) : endOfGrid > view.next ? endOfGrid : view.next,today)
+  const upcoming = candidates.filter(item => !selected || item.due === selected)
   return `
     <section class="section-summary"><p>Due before payday</p><strong>${amount(view.reserve)}</strong></section>
     <div class="plan-grid">
@@ -97,9 +99,11 @@ export function planView(ledger: Ledger, today: string, month: number, enabled: 
         <header class="section-heading"><button class="icon-button" data-action="previous" aria-label="Previous month">‹</button><h2>${dateLabel(first, { month: 'long', year: 'numeric' })}</h2><button class="icon-button" data-action="next" aria-label="Next month">›</button></header>
         <div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(day => `<span class="weekday">${day}</span>`).join('')}${days}</div><div class="calendar-legend"><span>□ Today</span><span>• Bill due</span><span>P Payday</span></div>
       </section>
-      <section class="panel"><header class="section-heading"><div><h2>Commitments</h2><p>Unpaid occurrences</p></div><button class="button minor" data-action="bill">+ Add bill</button></header>
-        <ul class="items">${upcoming.map(item => billRow(item, today, enabled)).join('')}</ul>
+      <section class="panel"><header class="section-heading"><div><h2>Commitments</h2><p>${selected ? dateLabel(selected) : 'Unpaid occurrences'}</p></div><button class="button minor" data-action="bill">+ Add bill</button></header>
+        <ul class="items">${upcoming.map(item => billRow(item, today, enabled, candidates.find(row=>row.bill.id===item.bill.id)?.due)).join('')}</ul>
         ${upcoming.length ? '' : '<p class="empty">No bills due in this period.</p>'}
+        ${selected ? '<button class="button minor" data-action="select-date">Show all dates</button>' : ''}
+        <details><summary>Manage schedules</summary><ul class="items">${ledger.bills.filter(b=>!b.retired).map(b=>`<li class="item-row"><span>${escapeHtml(b.name)}</span><button class="button minor" data-action="bill" data-id="${escapeHtml(b.id)}">Details</button></li>`).join('')}</ul></details>
       </section>
       <section class="panel goals"><header class="section-heading"><div><h2>Set aside</h2><p>Reserved every payday</p></div><button class="button minor" data-action="goal">+ Add goal</button></header>
         <ul class="items">${ledger.goals.map(goal => `<li class="item-row"><strong class="item-name">${escapeHtml(goal.name)}</strong><strong class="row-amount">${amount(goal.amount)}</strong></li>`).join('')}
@@ -109,22 +113,22 @@ export function planView(ledger: Ledger, today: string, month: number, enabled: 
 }
 
 export function accountsView(ledger: Ledger) {
-  const balance = ledger.accounts.reduce((total, account) => total + account.balance, 0n)
+  const balance = ledger.accounts.reduce((total, account) => total + (account.retired ? 0n : account.balance), 0n)
   return `
     <section class="section-summary with-action"><div><p>Across ${ledger.accounts.length} ${ledger.accounts.length === 1 ? 'account' : 'accounts'}</p><strong>${amount(balance)}</strong></div><button class="button light" data-action="account">+ Add account</button></section>
     <div class="wallet">${ledger.accounts.map((account, index) => `
       <button class="account-card color-${account.kind === 'cash' ? 3 : account.kind === 'wallet' ? 2 : index % 2}" data-action="account" data-id="${escapeHtml(account.id)}">
         <span class="account-card-top"><span class="item-mark">${escapeHtml(initials(account.name))}</span><strong>${escapeHtml(account.name)}</strong><span aria-hidden="true">↗</span></span>
         <span class="account-card-amount">${amount(account.balance)}</span>
-        <span class="account-card-foot"><span>${{ bank: 'Bank account', wallet: 'E-wallet', cash: 'Cash' }[account.kind]}</span><span>${account.included ? 'Included in safe to spend' : 'Excluded from safe to spend'}</span></span>
+        <span class="account-card-foot"><span>${{ bank: 'Bank account', wallet: 'E-wallet', cash: 'Cash' }[account.kind]}</span><span>${account.retired ? 'Retired' : account.included ? 'Included in safe to spend' : 'Excluded from safe to spend'}</span></span>
       </button>`).join('')}</div>`
 }
 
 export function settingsView(ledger?: Ledger) {
-  return `<div class="settings-grid"><section class="panel"><header class="section-heading"><div><h2>Payday</h2><p>Your monthly cycle</p></div></header>
+  return `<div class="settings-grid">${ledger ? `<section class="panel"><h2>${escapeHtml(ledger.profile?.name || 'Profile')}</h2><button class="button minor" data-action="profile">Edit profile and income</button> <button class="button minor" data-action="categories">Manage categories</button></section>` : ''}<section class="panel"><header class="section-heading"><div><h2>Payday</h2><p>Your monthly cycle</p></div></header>
     ${ledger ? `<form data-form="payday">${paydayFields(ledger.payday)}<button class="button light" type="submit">Save payday</button></form>` : '<p class="empty">Set up your ledger to choose a payday.</p><button class="button light" data-action="setup">Get started</button>'}
-    </section><section class="panel" id="backup"><header class="section-heading"><div><h2>Your data</h2><p>Back up this browser’s ledger or restore a Monway file.</p></div></header>
-    <div class="backup-actions"><button class="button minor" data-action="export" ${ledger ? '' : 'disabled'}>Export backup</button><button class="button minor" data-action="import">Restore backup</button></div>
+    </section><section class="panel" id="backup"><header class="section-heading"><div><h2>Your data</h2><p>${ledger ? ledger.entries.length + ' entries stored on this device. Receipt scanning uploads a selected image only when you submit it. Your browser profile controls access to the ledger.' : 'Back up this browser’s ledger or restore a Monway file.'}</p></div></header>
+    <div class="backup-actions"><button class="button minor" data-action="export" ${ledger ? '' : 'disabled'}>Export backup</button><button class="button minor" data-action="import">Restore backup</button>${ledger ? '<button class="button minor" data-action="csv">Export CSV</button><button class="button minor" data-action="reset">Delete local data</button>' : ''}</div>
     <input id="backup-file" type="file" accept=".json,application/json" hidden>
   </section></div>`
 }
